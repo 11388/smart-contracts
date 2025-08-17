@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+interface IERC20 {
+    function transferFrom(address from, address to, uint256 amount) external returns (bool);
+    function transfer(address to, uint256 amount) external returns (bool);
+    function balanceOf(address account) external view returns (uint256);
+    function decimals() external view returns (uint8);
+}
+
+contract CapVault {
+    IERC20 public token;
+    uint256 public CAP;
+    uint256 public totalDeposited;
+    mapping(address => uint256) public balanceOf;
+    mapping(address => bool) public hasDeposited;
+    bool public tokenSet;
+
+    function setToken(address _token) external {
+        require(!tokenSet, "ALREADY_SET");
+        token = IERC20(_token);
+        CAP = 1_000_000 * (10 ** token.decimals());
+        tokenSet = true;
+    }
+
+    function deposit(uint256 amount) external {
+        require(tokenSet, "TOKEN_NOT_SET");
+        require(!hasDeposited[msg.sender], "ALREADY_DEPOSITED");
+        require(totalDeposited + amount <= CAP, "CAP_EXCEEDED");
+        require(token.transferFrom(msg.sender, address(this), amount), "TRANSFER_FAIL");
+        hasDeposited[msg.sender] = true;
+        balanceOf[msg.sender] = amount;
+        totalDeposited += amount;
+    }
+
+    function withdraw() external {
+        uint256 bal = balanceOf[msg.sender];
+        require(bal > 0, "NO_BALANCE");
+        balanceOf[msg.sender] = 0;
+        totalDeposited -= bal;
+        require(token.transfer(msg.sender, bal), "TRANSFER_FAIL");
+    }
+}
