@@ -9,18 +9,38 @@ interface IERC20 {
 
 contract LockVault {
     IERC20 public token;
+    address public owner;
     uint256 public CAP;
     uint256 public totalDeposited;
     bool public tokenSet;
 
-    struct DepositInfo { uint256 amount; uint256 unlock; }
+    struct DepositInfo {
+        uint256 amount;
+        uint256 unlock;
+    }
+
     mapping(address => DepositInfo) public deposits;
 
-    function setToken(address _token) external {
+    event TokenSet(address indexed token, uint256 cap);
+    event Deposited(address indexed user, uint256 amount, uint256 unlock);
+    event Withdrawn(address indexed user, uint256 amount);
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "NOT_OWNER");
+        _;
+    }
+
+    constructor() {
+        owner = msg.sender;
+    }
+
+    function setToken(address _token) external onlyOwner {
         require(!tokenSet, "ALREADY_SET");
         token = IERC20(_token);
         CAP = 1_000_000 * (10 ** token.decimals());
         tokenSet = true;
+
+        emit TokenSet(_token, CAP);
     }
 
     function deposit(uint256 amount) external {
@@ -28,16 +48,28 @@ contract LockVault {
         require(totalDeposited + amount <= CAP, "CAP_EXCEEDED");
         require(deposits[msg.sender].amount == 0, "EXISTING_DEPOSIT");
         require(token.transferFrom(msg.sender, address(this), amount), "TRANSFER_FAIL");
-        deposits[msg.sender] = DepositInfo(amount, block.timestamp + 90 days);
+
+        uint256 unlockTime = block.timestamp + 90 days;
+        deposits[msg.sender] = DepositInfo(amount, unlockTime);
         totalDeposited += amount;
+
+        emit Deposited(msg.sender, amount, unlockTime);
     }
 
     function withdraw() external {
         DepositInfo memory info = deposits[msg.sender];
         require(info.amount > 0, "NO_DEPOSIT");
         require(block.timestamp >= info.unlock, "LOCKED");
-        deposits[msg.sender].amount = 0;
+
+        delete deposits[msg.sender];
         totalDeposited -= info.amount;
+
         require(token.transfer(msg.sender, info.amount), "TRANSFER_FAIL");
+
+        emit Withdrawn(msg.sender, info.amount);
+    }
+
+    function getUnlockTime(address user) external view returns (uint256) {
+        return deposits[user].unlock;
     }
 }
